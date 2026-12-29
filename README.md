@@ -71,7 +71,7 @@ python3 rag/query.py "单例怎么写" \
 
 ### 4. 评测检索质量
 ```bash
-# bm25,vector		Hit@1=90.91% Hit@3=100% MRR@5=0.947
+# bm25,vector		Hit@1=90.91% Hit@3=100% MRR@5=0.955
 python3 rag/eval_retrieve.py \
   --question-file rag_data/hexo_architecture/eval_questions.json \
   --eval-target retrieve \
@@ -79,7 +79,7 @@ python3 rag/eval_retrieve.py \
   --retrieve-base-index-file rag_data/hexo_architecture/base_index.json \
   --retrieve-vector-index-file rag_data/hexo_architecture/vector_index.json
 
-# bm25					基线：MRR@5=0.864
+# bm25					MRR@5=0.909
 python3 rag/eval_retrieve.py \
   --question-file rag_data/hexo_architecture/eval_questions.json \
   --eval-target retrieve \

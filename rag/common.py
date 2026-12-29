@@ -7,12 +7,11 @@ OLLAMA_URL = "http://localhost:11434/api/embed"
 
 def tokenize(text: str) -> list[str]:
     text = text.lower()
-    # 英文/数字词 + 中文单字与二元gram
+    # 英文/数字词 + 中文二元gram（不切单字，避免单字噪声顶高无关块）
     en = re.findall(r"[a-z0-9_]+", text)
     zh = re.findall(r"[\u4e00-\u9fff]+", text)
     tokens = list(en)
     for seq in zh:
-        tokens.extend(list(seq))
         tokens.extend([seq[i:i+2] for i in range(len(seq)-1)])
     return tokens
 
