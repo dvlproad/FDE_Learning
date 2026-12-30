@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""打分式 rerank：用 Ollama 生成模型给候选块打「能不能回答」的分并重排；解析失败回退原 RRF 顺序。"""
+"""判断式 rerank：用 Ollama 生成模型逐块判断「能不能回答」，只把判「不能」的块往后移；解析失败回退原 RRF 顺序。"""
 from __future__ import annotations
 import re
 import subprocess
@@ -13,13 +13,13 @@ def build_rerank_prompt(question: str, candidates: list[tuple[float, dict]]) -> 
         f"[{i}] source: {d['source']} (chunk {d['chunk']})\n{d['text']}"
         for i, (_, d) in enumerate(candidates, 1)
     )
-    return f"""你是检索相关性评分器。判断每个候选块能不能回答下面的问题，按 0~5 分打分（0=完全不能回答，5=直接给出答案）。
-只输出「编号:分数」，每块一行，不要输出任何其他文字。
+    return f"""你是检索相关性判断器。判断每个候选块能不能回答下面的问题，只回答「能」或「不能」。
+只输出「编号:能」或「编号:不能」，每块一行，不要输出任何其他文字。
 
 示例：
-1:5
-2:0
-3:4
+1:能
+2:不能
+3:能
 
 【候选块】
 {blocks}
@@ -27,17 +27,17 @@ def build_rerank_prompt(question: str, candidates: list[tuple[float, dict]]) -> 
 【问题】
 {question}
 
-【评分】"""
+【判断】"""
 
-def parse_scores(text: str, n: int) -> dict[int, float]:
+def parse_scores(text: str, n: int) -> dict[int, bool]:
     scores = {}
     for line in text.splitlines():
-        m = re.search(r"(?:^|[^\d])(\d+)\s*[:：]\s*(\d+(?:\.\d+)?)(?!\d)", line)
+        m = re.search(r"(?:^|[^\d])(\d+)\s*[:：]\s*(能|不能)(?![\u4e00-\u9fff])", line)
         if not m:
             continue
-        idx, val = int(m.group(1)), float(m.group(2))
-        if 1 <= idx <= n and 0.0 <= val <= 5.0 and idx not in scores:
-            scores[idx] = val
+        idx, val = int(m.group(1)), m.group(2)
+        if 1 <= idx <= n and idx not in scores:
+            scores[idx] = (val == "能")
     return scores
 
 def rerank_candidates(question: str, candidates: list[tuple[float, dict]],
@@ -59,11 +59,12 @@ def rerank_candidates(question: str, candidates: list[tuple[float, dict]],
     if len(scores) < 2:
         return candidates
     n = len(candidates)
-    reranked = []
-    for i, (old_score, d) in enumerate(candidates, 1):
-        val = scores.get(i)
-        if val is None:
-            val = 5.0 * (n - i) / n
-        reranked.append((val, d))
-    reranked.sort(key=lambda x: x[0], reverse=True)
-    return reranked
+    able, unable = [], []
+    for i, item in enumerate(candidates, 1):
+        if scores.get(i) is None:
+            able.append(item)
+        elif scores[i]:
+            able.append(item)
+        else:
+            unable.append(item)
+    return able + unable
