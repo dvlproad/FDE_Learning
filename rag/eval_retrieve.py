@@ -59,6 +59,12 @@ def main():
     index = json.loads(Path(args.index).read_text(encoding="utf-8")) if "bm25" in args.retrieve_mode else None
     vectors = json.loads(Path(args.vectors).read_text(encoding="utf-8")) if "vector" in args.retrieve_mode else None
     cases = json.loads(Path(args.questions).read_text(encoding="utf-8"))
+    n = len(cases)
+    if n == 0:
+        print("题库为空，无法计算 Hit/MRR，请补题后再评测。", file=sys.stderr)
+        sys.exit(2)
+    if n < 5:
+        print(f"[提示] 题库仅 {n} 题，分数波动大、统计意义不足，建议补题（照常出分）。", file=sys.stderr)
 
     hit = {k: 0 for k in (1, 3, 5)}
     rr = 0.0
@@ -82,7 +88,6 @@ def main():
             fails.append((q, expect, sources[:3]))
         print(f"{status:9} | {q} -> top1={sources[0] if sources else '-'}")
 
-    n = len(cases)
     rerank_info = f" rerank={args.rerank_method}" + (f"({args.rerank_model or 'qwen3.5:4b'}" + (f",votes={args.rerank_votes}" if args.rerank_votes > 1 else "") + ")" if args.rerank_method == "llm-yesno" else "") if args.rerank_method != "none" else ""
     print(f"\n共 {n} 题 questions={args.questions} mode={mode_str} top_k={args.top_k} rrf_k={args.rrf_k}{rerank_info}")
     print(f"Hit@1={hit[1]/n:.2%}  Hit@3={hit[3]/n:.2%}  Hit@5={hit[5]/n:.2%}  MRR@5={rr/n:.3f}")

@@ -13,6 +13,16 @@ def format_context(results):
         parts.append(f"[{i}] source: {d['source']} (chunk {d['chunk']}, score={s:.2f})\n{d['text']}")
     return "\n\n---\n\n".join(parts)
 
+def source_display(d: dict, index, style: str) -> str:
+    if style == "name":
+        return Path(d["source"]).name
+    if style != "abs" or index is None:
+        return d["source"]
+    root = index.get("meta", {}).get("root")
+    if not root:
+        return d["source"]
+    return str((Path(root) / d["source"]).resolve())
+
 def build_prompt(question: str, context: str) -> str:
     return f"""你是一个严谨的技术文档助手。只能基于下面提供的资料回答问题；如果资料不足以回答，请明确说“资料中未找到明确说明”。
 回答时在关键结论后标注引用编号，如 [1][2]。
@@ -53,6 +63,8 @@ def main():
                     help="生成用的 ollama 模型名；不传则只检索不生成")
     ap.add_argument("--generate-think", "--think", dest="generate_think",
                     help="生成模型的思考开关：传了 --generate-model 时必传（false 关闭 / true 或模型支持的等级如 low/high）；纯检索无需传")
+    ap.add_argument("--source-path-style", choices=("abs", "rel", "name"), default="rel", metavar="{abs,rel,name}",
+                    help="引用来源路径样式（默认 rel）：rel=相对语料目录路径；abs=绝对路径（由索引 meta.root 与 source 拼出）；name=只取文件名")
     args = ap.parse_args()
 
     if args.generate_model and args.generate_think is None:
@@ -87,7 +99,7 @@ def main():
         print(context)
         print("\n---\n引用来源：")
         for i, (s, d) in enumerate(results, 1):
-            print(f"[{i}] {d['source']} (chunk {d['chunk']})")
+            print(f"[{i}] {source_display(d, index, args.source_path_style)} (chunk {d['chunk']})")
         print("\n[提示] 传 --generate-model <模型名> --generate-think false 可调用本地 ollama 生成答案。")
         return
 
@@ -97,7 +109,7 @@ def main():
     print(answer)
     print("\n---\n引用来源：")
     for i, (s, d) in enumerate(results, 1):
-        print(f"[{i}] {d['source']} (chunk {d['chunk']})")
+        print(f"[{i}] {source_display(d, index, args.index, args.show_source_path)} (chunk {d['chunk']})")
 
 if __name__ == "__main__":
     main()

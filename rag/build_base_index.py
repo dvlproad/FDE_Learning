@@ -81,7 +81,7 @@ def build_index(root: Path) -> dict:
             df[t] += 1
     avgdl = (sum(d["len"] for d in docs) / len(docs)) if docs else 0
     index = {
-        "meta": {"root": str(root), "doc_count": len(md_files), "chunk_count": len(docs), "avgdl": avgdl},
+        "meta": {"root": str(root.resolve()), "doc_count": len(md_files), "chunk_count": len(docs), "avgdl": avgdl},
         "df": dict(df),
         "docs": docs,
     }
