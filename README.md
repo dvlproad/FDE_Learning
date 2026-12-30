@@ -40,19 +40,23 @@ python3 rag/build_vector_index.py \
 python3 rag/query.py "单例怎么写" \
   --retrieve-mode bm25,vector \
   --retrieve-base-index-file rag_data/hexo_architecture/base_index.json \
-  --retrieve-vector-index-file rag_data/hexo_architecture/vector_index.json
+  --retrieve-vector-index-file rag_data/hexo_architecture/vector_index.json \
+  --rerank-method none
 
 # 只用 bm25
 python3 rag/query.py "单例怎么写" \
   --retrieve-mode bm25 \
-  --retrieve-base-index-file rag_data/hexo_architecture/base_index.json
+  --retrieve-base-index-file rag_data/hexo_architecture/base_index.json \
+  --rerank-method none
 
 # 只用纯向量
 python3 rag/query.py "单例怎么写" \
   --retrieve-mode vector \
-  --retrieve-vector-index-file rag_data/hexo_architecture/vector_index.json
+  --retrieve-vector-index-file rag_data/hexo_architecture/vector_index.json \
+  --rerank-method none
 ```
 - `--retrieve-mode`（必选，管检索）：`bm25` / `vector` / `bm25,vector`（组合=两路 RRF 融合）；`--rrf-k` 默认 10；`--top-k` 默认 5
+- `--rerank-method`（必选，管重排）：`none`（不重排，走原 RRF）/ `llm`（用 `--rerank-model` 指定的 Ollama 模型对候选池逐块打分重排）/ `cross-encoder`（尚未实现）；`--rerank-model` 仅在 `llm` 时生效，不传默认 `qwen3.5:4b`
 - 索引文件按模式条件必选（无默认，从命令看出读写哪份）：含 `bm25` 传 `--retrieve-base-index-file`，含 `vector` 传 `--retrieve-vector-index-file`；漏传报错退出码 2，不含该模式却传了则 stderr 提醒并忽略
 
 ### 3. 检索 + 生成答案（可选，本地 Ollama）
@@ -63,7 +67,8 @@ python3 rag/query.py "单例怎么写" \
   --retrieve-base-index-file rag_data/hexo_architecture/base_index.json \
   --retrieve-vector-index-file rag_data/hexo_architecture/vector_index.json \
   --generate-model qwen3.5:4b \
-  --generate-think false
+  --generate-think false \
+  --rerank-method none
 ```
 - 不传 `--generate-model`：只输出命中片段与来源，不调模型（无需传 `--generate-think`）
 - 传 `--generate-model <模型名>`：把检索上下文拼成 prompt 调用 `ollama run --think=<值> <模型名>` 生成（**此时 `--generate-think` 必传**，漏传报错退出码 2）
@@ -77,28 +82,32 @@ python3 rag/eval_retrieve.py \
   --eval-target retrieve \
   --retrieve-mode bm25,vector \
   --retrieve-base-index-file rag_data/hexo_architecture/base_index.json \
-  --retrieve-vector-index-file rag_data/hexo_architecture/vector_index.json
+  --retrieve-vector-index-file rag_data/hexo_architecture/vector_index.json \
+  --rerank-method none
 
 # bm25					MRR@5=0.909
 python3 rag/eval_retrieve.py \
   --question-file rag_data/hexo_architecture/eval_questions.json \
   --eval-target retrieve \
   --retrieve-mode bm25 \
-  --retrieve-base-index-file rag_data/hexo_architecture/base_index.json
+  --retrieve-base-index-file rag_data/hexo_architecture/base_index.json \
+  --rerank-method none
   
 # vector				纯向量：MRR@5=0.941
 python3 rag/eval_retrieve.py \
   --question-file rag_data/hexo_architecture/eval_questions.json \
   --eval-target retrieve \
   --retrieve-mode vector \
-  --retrieve-vector-index-file rag_data/hexo_architecture/vector_index.json
+  --retrieve-vector-index-file rag_data/hexo_architecture/vector_index.json \
+  --rerank-method none
 
 # 验索引（对比不同模型建的向量索引）：固定 --retrieve-mode vector 不变，只换索引文件
 python3 rag/eval_retrieve.py \
   --question-file rag_data/hexo_architecture/eval_questions.json \
   --eval-target retrieve \
   --retrieve-mode vector \
-  --retrieve-vector-index-file rag_data/hexo_architecture/vector_<其他模型>.json
+  --retrieve-vector-index-file rag_data/hexo_architecture/vector_<其他模型>.json \
+  --rerank-method none
 ```
 
 - `--retrieve-mode`（必选）：`bm25` / `vector` / `bm25,vector`。

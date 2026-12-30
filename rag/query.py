@@ -4,7 +4,8 @@ from __future__ import annotations
 import argparse, json, subprocess, sys
 from pathlib import Path
 
-from common_retriever import check_index_files, parse_modes, search
+from common_retriever import check_index_files, check_rerank_method, parse_modes, search
+from rerank import RERANK_METHODS
 
 def format_context(results):
     parts = []
@@ -42,6 +43,10 @@ def main():
                     help="检索方式（必选）：bm25 / vector / bm25,vector")
     ap.add_argument("--rrf-k", type=int, default=10)
     ap.add_argument("--top-k", type=int, default=5)
+    ap.add_argument("--rerank-method", required=True, choices=RERANK_METHODS, metavar="{none,llm,cross-encoder}",
+                    help="重排方式（必选）：none=不重排（走原 RRF）；llm=用 --rerank-model 指定的 Ollama 模型对候选池逐块打分重排；cross-encoder=尚未实现")
+    ap.add_argument("--rerank-model",
+                    help="--rerank-method llm 用的 Ollama 模型名（不传默认 qwen3.5:4b）")
     ap.add_argument("--generate-model", "--model", dest="generate_model",
                     help="生成用的 ollama 模型名；不传则只检索不生成")
     ap.add_argument("--generate-think", "--think", dest="generate_think",
@@ -56,6 +61,7 @@ def main():
     if not args.generate_model and args.generate_think is not None:
         print("[提示] --generate-think 仅在传了 --generate-model 时生效，本次只检索已忽略该参数。", file=sys.stderr)
     check_index_files(args.retrieve_mode, args.index, args.vectors)
+    check_rerank_method(args.rerank_method, args.rerank_model)
 
     if not args.question_text:
         args.question_text = input("问题> ").strip()
@@ -65,14 +71,16 @@ def main():
     index = json.loads(Path(args.index).read_text(encoding="utf-8")) if "bm25" in args.retrieve_mode else None
     vectors = json.loads(Path(args.vectors).read_text(encoding="utf-8")) if "vector" in args.retrieve_mode else None
     results, q_tokens = search(index, args.question_text, top_k=args.top_k, mode=",".join(sorted(args.retrieve_mode)),
-                               vectors=vectors, rrf_k=args.rrf_k)
+                               vectors=vectors, rrf_k=args.rrf_k,
+                               rerank_method=args.rerank_method, rerank_model=args.rerank_model)
     if not results:
         print("未检索到相关内容。")
         sys.exit(0)
 
     context = format_context(results)
     if not args.generate_model:
-        print(f"[检索] mode={','.join(sorted(args.retrieve_mode))} tokens={q_tokens[:20]}{'...' if len(q_tokens)>20 else ''} 命中={len(results)}\n")
+        rerank_info = f" rerank={args.rerank_method}" + (f"({args.rerank_model or 'qwen3.5:4b'})" if args.rerank_method == "llm" else "") if args.rerank_method != "none" else ""
+        print(f"[检索] mode={','.join(sorted(args.retrieve_mode))} tokens={q_tokens[:20]}{'...' if len(q_tokens)>20 else ''} 命中={len(results)}{rerank_info}\n")
         print(context)
         print("\n---\n引用来源：")
         for i, (s, d) in enumerate(results, 1):

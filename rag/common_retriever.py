@@ -5,6 +5,7 @@ import math, sys
 from collections import Counter
 
 from common import tokenize, embed
+from rerank import rerank_candidates, RERANK_MODEL, RERANK_METHODS
 
 def check_index_files(retrieve_mode, index, vectors):
     missing = []
@@ -95,20 +96,39 @@ def parse_modes(mode: str) -> set[str]:
         raise ValueError(f"unknown --retrieve-mode: {mode}（可选 bm25 / vector / bm25,vector）")
     return parts
 
+def check_rerank_method(method: str, model: str | None):
+    if method not in RERANK_METHODS:
+        print(f"--rerank-method 取值 '{method}' 无效（可选 {' / '.join(RERANK_METHODS)}）。", file=sys.stderr)
+        sys.exit(2)
+    if method == "cross-encoder":
+        print("cross-encoder 重排尚未实现，请先用 --rerank-method none 或 llm。", file=sys.stderr)
+        sys.exit(2)
+    if method != "llm" and model:
+        print("[提示] --rerank-model 仅在 --rerank-method llm 时生效，本次已忽略。", file=sys.stderr)
+
 def search(index, question: str, top_k: int = 5, mode: str = "bm25,vector",
-           vectors=None, rrf_k: int = 10, candidate_k: int = 50):
+           vectors=None, rrf_k: int = 10, candidate_k: int = 50,
+           rerank_method: str = "none", rerank_model: str | None = None):
     channels = parse_modes(mode)
     q_tokens = tokenize(question)
     need_vector = "vector" in channels
     if need_vector and vectors is None:
         raise ValueError("含 vector 的检索方式需要 --retrieve-vector-index-file 指向 vector_index.json")
     q_vector = embed([question], vectors["model"])[0] if need_vector else None
-    limit = top_k if len(channels) == 1 else candidate_k
+    rerank_on = rerank_method != "none"
+    pool_k = 15 if rerank_on and top_k < 15 else top_k
+    limit = pool_k if len(channels) == 1 else candidate_k
     rankings = []
     if "bm25" in channels:
         rankings.append(bm25_ranking(index, q_tokens, limit))
     if "vector" in channels:
         rankings.append(vector_ranking(vectors, q_vector, limit))
     if len(rankings) == 1:
-        return rankings[0], q_tokens
-    return rrf_fuse(rankings, k=rrf_k, top_k=top_k), q_tokens
+        candidates = rankings[0]
+    else:
+        candidates = rrf_fuse(rankings, k=rrf_k, top_k=pool_k)
+    if rerank_on:
+        candidates = rerank_candidates(question, candidates, method=rerank_method,
+                                       model=rerank_model or RERANK_MODEL)
+        return dedup_top(candidates, top_k), q_tokens
+    return candidates, q_tokens
