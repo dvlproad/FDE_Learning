@@ -18,10 +18,12 @@ def main():
     ap.add_argument("--eval-target", dest="eval_target", metavar="{index,retrieve}",
                     help="评估目标（必选，不改变算分逻辑，只决定打印哪种读分提示）：index=评估①索引（固定检索参数只换索引）/ retrieve=评估②检索（固定索引只改检索参数）；不支持评估③生成答案")
     ap.add_argument("--rrf-k", type=int, default=10)
-    ap.add_argument("--rerank-method", required=True, choices=RERANK_METHODS, metavar="{none,llm,cross-encoder}",
-                    help="重排方式（必选）：none=不重排（走原 RRF）；llm=用 --rerank-model 指定的 Ollama 模型对候选池逐块打分重排；cross-encoder=尚未实现")
+    ap.add_argument("--rerank-method", required=True, choices=RERANK_METHODS, metavar="{none,llm-yesno,llm-score,cross-encoder}",
+                    help="重排方式（必选）：none=不重排（走原 RRF）；llm-yesno=能不能版（用 --rerank-model 指定的 Ollama 模型逐块判断能/不能，只把判不能的块往后移）；llm-score=分数版（已淘汰，提示改用 llm-yesno）；cross-encoder=尚未实现")
     ap.add_argument("--rerank-model",
-                    help="--rerank-method llm 用的 Ollama 模型名（不传默认 qwen3.5:4b）")
+                    help="--rerank-method llm-yesno 用的 Ollama 模型名（不传默认 qwen3.5:4b）")
+    ap.add_argument("--rerank-votes", type=int,
+                    help="--rerank-method llm-yesno 时必填：判断轮数（1=单轮；>1 时多轮判断，只有每轮都判「不能」的块才往后移）")
     ap.add_argument("--question-file", "--questions", dest="questions",
                     help="评测题库 JSON 路径（必选）：如 rag_data/hexo_architecture/eval_questions.json")
     ap.add_argument("--top-k", type=int, default=5)
@@ -51,7 +53,7 @@ def main():
         print("缺少必选参数 --question-file（别名 --questions）：请显式指定评测题库 JSON，例如 --question-file rag_data/hexo_architecture/eval_questions.json。", file=sys.stderr)
         sys.exit(2)
     check_index_files(args.retrieve_mode, args.index, args.vectors)
-    check_rerank_method(args.rerank_method, args.rerank_model)
+    check_rerank_method(args.rerank_method, args.rerank_model, args.rerank_votes)
     mode_str = ",".join(sorted(args.retrieve_mode))
 
     index = json.loads(Path(args.index).read_text(encoding="utf-8")) if "bm25" in args.retrieve_mode else None
@@ -65,7 +67,8 @@ def main():
         q, expect = case["q"], set(case["expect"])
         results, _ = search(index, q, top_k=max(args.top_k, 5), mode=mode_str,
                             vectors=vectors, rrf_k=args.rrf_k,
-                            rerank_method=args.rerank_method, rerank_model=args.rerank_model)
+                            rerank_method=args.rerank_method, rerank_model=args.rerank_model,
+                            rerank_votes=args.rerank_votes)
         sources = [d["source"] for _, d in results]
         rank = next((i + 1 for i, s in enumerate(sources) if s in expect), None)
         if rank:
@@ -80,7 +83,7 @@ def main():
         print(f"{status:9} | {q} -> top1={sources[0] if sources else '-'}")
 
     n = len(cases)
-    rerank_info = f" rerank={args.rerank_method}" + (f"({args.rerank_model or 'qwen3.5:4b'})" if args.rerank_method == "llm" else "") if args.rerank_method != "none" else ""
+    rerank_info = f" rerank={args.rerank_method}" + (f"({args.rerank_model or 'qwen3.5:4b'}" + (f",votes={args.rerank_votes}" if args.rerank_votes > 1 else "") + ")" if args.rerank_method == "llm-yesno" else "") if args.rerank_method != "none" else ""
     print(f"\n共 {n} 题 questions={args.questions} mode={mode_str} top_k={args.top_k} rrf_k={args.rrf_k}{rerank_info}")
     print(f"Hit@1={hit[1]/n:.2%}  Hit@3={hit[3]/n:.2%}  Hit@5={hit[5]/n:.2%}  MRR@5={rr/n:.3f}")
     base_info = os.path.relpath(args.index) if "bm25" in args.retrieve_mode else "未加载"

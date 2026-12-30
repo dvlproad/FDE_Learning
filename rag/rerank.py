@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import subprocess
 
-RERANK_METHODS = ("none", "llm", "cross-encoder")
+RERANK_METHODS = ("none", "llm-yesno", "llm-score", "cross-encoder")
 RERANK_MODEL = "qwen3.5:4b"
 RERANK_THINK = "false"
 
@@ -41,30 +41,41 @@ def parse_scores(text: str, n: int) -> dict[int, bool]:
     return scores
 
 def rerank_candidates(question: str, candidates: list[tuple[float, dict]],
-                      method: str = "none", model: str = RERANK_MODEL, think: str = RERANK_THINK):
+                      method: str = "none", model: str = RERANK_MODEL, think: str = RERANK_THINK,
+                      votes: int = 1):
     if method == "none":
         return candidates
     if method == "cross-encoder":
-        raise NotImplementedError("cross-encoder 重排尚未实现，请先用 --rerank-method none 或 llm")
-    if method != "llm":
+        raise NotImplementedError("cross-encoder 重排尚未实现，请先用 --rerank-method none 或 llm-yesno")
+    if method == "llm-score":
+        raise NotImplementedError("分数版（llm-score）实测较差、已改为能不能版，请用 --rerank-method llm-yesno")
+    if method != "llm-yesno":
         raise ValueError(f"unknown --rerank-method: {method}（可选 {' / '.join(RERANK_METHODS)}）")
     if len(candidates) < 2:
         return candidates
     prompt = build_rerank_prompt(question, candidates)
-    p = subprocess.run(["ollama", "run", f"--think={think}", model],
-                       input=prompt, text=True, capture_output=True)
-    if p.returncode != 0:
-        return candidates
-    scores = parse_scores(p.stdout, len(candidates))
-    if len(scores) < 2:
+    rounds = []
+    for _ in range(max(1, votes)):
+        p = subprocess.run(["ollama", "run", f"--think={think}", model],
+                           input=prompt, text=True, capture_output=True)
+        if p.returncode != 0:
+            continue
+        scores = parse_scores(p.stdout, len(candidates))
+        if len(scores) >= 2:
+            rounds.append(scores)
+    if not rounds:
         return candidates
     n = len(candidates)
     able, unable = [], []
     for i, item in enumerate(candidates, 1):
-        if scores.get(i) is None:
-            able.append(item)
-        elif scores[i]:
-            able.append(item)
+        if votes > 1:
+            if all(r.get(i) is False for r in rounds):
+                unable.append(item)
+            else:
+                able.append(item)
         else:
-            unable.append(item)
+            if rounds[0].get(i) is None or rounds[0][i]:
+                able.append(item)
+            else:
+                unable.append(item)
     return able + unable

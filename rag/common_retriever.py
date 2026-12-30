@@ -96,19 +96,28 @@ def parse_modes(mode: str) -> set[str]:
         raise ValueError(f"unknown --retrieve-mode: {mode}（可选 bm25 / vector / bm25,vector）")
     return parts
 
-def check_rerank_method(method: str, model: str | None):
+def check_rerank_method(method: str, model: str | None, votes: int | None = None):
     if method not in RERANK_METHODS:
         print(f"--rerank-method 取值 '{method}' 无效（可选 {' / '.join(RERANK_METHODS)}）。", file=sys.stderr)
         sys.exit(2)
     if method == "cross-encoder":
-        print("cross-encoder 重排尚未实现，请先用 --rerank-method none 或 llm。", file=sys.stderr)
+        print("cross-encoder 重排尚未实现，请先用 --rerank-method none 或 llm-yesno。", file=sys.stderr)
         sys.exit(2)
-    if method != "llm" and model:
-        print("[提示] --rerank-model 仅在 --rerank-method llm 时生效，本次已忽略。", file=sys.stderr)
+    if method == "llm-score":
+        print("分数版（llm-score）实测较差、已改为能不能版，请用 --rerank-method llm-yesno（详见第六章实测对比）。", file=sys.stderr)
+        sys.exit(2)
+    if method == "llm-yesno" and votes is None:
+        print("缺少必选参数 --rerank-votes：已选 --rerank-method llm-yesno，须显式写明判断轮数（1=单轮 / >1=多轮全不能才剔）。", file=sys.stderr)
+        sys.exit(2)
+    if method != "llm-yesno" and model:
+        print("[提示] --rerank-model 仅在 --rerank-method llm-yesno 时生效，本次已忽略。", file=sys.stderr)
+    if method != "llm-yesno" and votes is not None:
+        print("[提示] --rerank-votes 仅在 --rerank-method llm-yesno 时生效，本次已忽略。", file=sys.stderr)
 
 def search(index, question: str, top_k: int = 5, mode: str = "bm25,vector",
            vectors=None, rrf_k: int = 10, candidate_k: int = 50,
-           rerank_method: str = "none", rerank_model: str | None = None):
+           rerank_method: str = "none", rerank_model: str | None = None,
+           rerank_votes: int | None = None):
     channels = parse_modes(mode)
     q_tokens = tokenize(question)
     need_vector = "vector" in channels
@@ -129,6 +138,6 @@ def search(index, question: str, top_k: int = 5, mode: str = "bm25,vector",
         candidates = rrf_fuse(rankings, k=rrf_k, top_k=pool_k)
     if rerank_on:
         candidates = rerank_candidates(question, candidates, method=rerank_method,
-                                       model=rerank_model or RERANK_MODEL)
+                                       model=rerank_model or RERANK_MODEL, votes=rerank_votes or 1)
         return dedup_top(candidates, top_k), q_tokens
     return candidates, q_tokens

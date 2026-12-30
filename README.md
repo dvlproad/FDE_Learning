@@ -56,7 +56,7 @@ python3 rag/query.py "单例怎么写" \
   --rerank-method none
 ```
 - `--retrieve-mode`（必选，管检索）：`bm25` / `vector` / `bm25,vector`（组合=两路 RRF 融合）；`--rrf-k` 默认 10；`--top-k` 默认 5
-- `--rerank-method`（必选，管重排）：`none`（不重排，走原 RRF）/ `llm`（用 `--rerank-model` 指定的 Ollama 模型对候选池逐块打分重排）/ `cross-encoder`（尚未实现）；`--rerank-model` 仅在 `llm` 时生效，不传默认 `qwen3.5:4b`
+- `--rerank-method`（必选，管重排）：`none`（不重排，走原 RRF）/ `llm-yesno`（能不能版：用 `--rerank-model` 指定的 Ollama 模型对候选池逐块判断「能/不能」，只把判「不能」的块往后移）/ `llm-score`（分数版：实测较差已淘汰，传了提示改用 `llm-yesno`）/ `cross-encoder`（路线 B，尚未实现）；`--rerank-model` 仅在 `llm-yesno` 时生效，不传默认 `qwen3.5:4b`；`--rerank-votes` 在 `llm-yesno` 时必填（1=单轮，>1 时多轮判断、只有每轮都判「不能」的块才往后移），其余模式不必传、传了忽略
 - 索引文件按模式条件必选（无默认，从命令看出读写哪份）：含 `bm25` 传 `--retrieve-base-index-file`，含 `vector` 传 `--retrieve-vector-index-file`；漏传报错退出码 2，不含该模式却传了则 stderr 提醒并忽略
 
 ### 3. 检索 + 生成答案（可选，本地 Ollama）
